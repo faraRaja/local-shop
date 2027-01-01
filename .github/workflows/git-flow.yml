@@ -1,0 +1,19 @@
+name: Git Flow
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited] # edited: the target may change
+
+permissions:
+  contents: read
+
+jobs:
+  branch-names:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the source and target branches
+        env:
+          TARGET: ${{ github.base_ref }}
+          SOURCE: ${{ github.head_ref }}
+        run: sh .github/scripts/check-branch.sh "$TARGET" "$SOURCE"
