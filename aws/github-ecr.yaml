@@ -1,0 +1,87 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Private image storage for Local Shop, and a role that lets its GitHub Actions push to it.
+
+Parameters:
+  GitHubRepo:
+    Type: String
+    Description: Owner and repository with their IDs, as OWNER@OWNER-ID/REPO@REPO-ID
+    AllowedPattern: "[A-Za-z0-9-]+@[0-9]+/[A-Za-z0-9._-]+@[0-9]+"
+    ConstraintDescription: must look like octocat@123456/local-shop@456789
+
+Resources:
+  GitHubProvider:
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  BackendImages:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: local-shop-backend
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules": [{
+            "rulePriority": 1,
+            "description": "Keep only recent images, to limit storage cost",
+            "selection": {"tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": 10},
+            "action": {"type": "expire"}
+          }]}
+
+  FrontendImages:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: local-shop-frontend
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules": [{
+            "rulePriority": 1,
+            "description": "Keep only recent images, to limit storage cost",
+            "selection": {"tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": 10},
+            "action": {"type": "expire"}
+          }]}
+
+  PushRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: Lets the main branch of the Local Shop GitHub repository push images
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref GitHubProvider
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubRepo}:ref:refs/heads/main"
+      Policies:
+        - PolicyName: push-images
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:InitiateLayerUpload
+                  - ecr:UploadLayerPart
+                  - ecr:CompleteLayerUpload
+                  - ecr:PutImage
+                Resource:
+                  - !GetAtt BackendImages.Arn
+                  - !GetAtt FrontendImages.Arn
+
+Outputs:
+  RoleArn:
+    Description: Save this in GitHub as the variable AWS_ROLE_ARN
+    Value: !GetAtt PushRole.Arn

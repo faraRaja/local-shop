@@ -1,0 +1,7 @@
+# Only the app's own files go to Docker, so users.db never ends up in an image.
+*
+!*.py
+test_*.py
+!package.json
+!server.js
+!public

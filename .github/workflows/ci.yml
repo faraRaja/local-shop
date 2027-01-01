@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Python tests
+        run: python -W error::ResourceWarning -m unittest -v
+      - name: JavaScript syntax
+        run: node --check server.js && node --check public/app.js
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and start both images
+        run: docker compose up --build --detach --wait
+      - name: Check the running shop
+        run: |
+          curl --fail --silent --show-error --retry 5 --retry-all-errors \
+            http://localhost:3000/ | grep "Local Shop"
+          curl --fail --silent --show-error http://localhost:3000/api/me
+      - name: Show logs
+        if: failure()
+        run: docker compose logs
+
+  # Runs only once AWS is connected (see aws/README.md).
+  push-to-aws:
+    needs: [test, docker]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.AWS_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # lets AWS verify this workflow, so no AWS keys are stored
+    steps:
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and push both images
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          for part in backend frontend; do
+            image="$REGISTRY/local-shop-$part"
+            docker build -f "$part.Dockerfile" -t "$image:$GITHUB_SHA" -t "$image:latest" .
+            docker push "$image:$GITHUB_SHA"
+            docker push "$image:latest"
+          done

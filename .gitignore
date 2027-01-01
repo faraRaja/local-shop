@@ -1,0 +1,8 @@
+# Real accounts and orders live here: never commit it
+*.db
+*.db-journal
+__pycache__/
+node_modules/
+.env
+.claude/
+.DS_Store
