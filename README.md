@@ -66,6 +66,11 @@ Browser -> Node.js server -> Python JSON API -> SQLite
 python3 -m unittest
 ```
 
+## Workflow
+
+Changes follow Git Flow: feature branches go into `develop`, and releases go into
+`main`, each through a pull request. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Known limits
 
 This is a demo for running locally. There is no admin role, login rate limiting,
